@@ -72,6 +72,102 @@ FEATURE_HELP = {
 COUNT_FEATURES = ["Administrative", "Informational", "ProductRelated"]
 DURATION_FEATURES = ["Administrative_Duration", "Informational_Duration", "ProductRelated_Duration"]
 
+# Figures with several plots side by side. On a narrow screen they keep a
+# readable height and scroll sideways instead of shrinking.
+WIDE_FIGURES = [
+    "ablation_scores.png",
+    "confusion_matrices.png",
+    "decision_tree_top_levels.png",
+    "error_analysis.png",
+    "learning_curves.png",
+    "partial_dependence.png",
+    "profit_vs_threshold.png",
+    "sensitivity_thresholds.png",
+    "slice_scores.png",
+    "validation_curves.png",
+]
+
+# Layout rules for tablets and phones. They look at the width of the main
+# area, not the window, because the open sidebar takes 300 px of it.
+RESPONSIVE_STYLE = """
+<style>
+[data-testid="stMain"] { container: main / inline-size; }
+
+/* Pass the theme's page colour down, so the pinned result can cover the
+   inputs that scroll under it. */
+.stApp :has(.st-key-result_summary), .st-key-result_summary { background-color: inherit; }
+
+/* Tablet, or a laptop with the sidebar open: one column. */
+@container main (max-width: 759px) {
+  .st-key-overview_columns > * > [data-testid="stHorizontalBlock"],
+  .st-key-predict_columns > * > [data-testid="stHorizontalBlock"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 1.5rem;
+  }
+  .st-key-overview_columns > * > * > [data-testid="stColumn"],
+  .st-key-predict_columns > * > * > [data-testid="stColumn"] {
+    width: 100%;
+    flex: none;
+  }
+
+  /* The result goes above the inputs and stays in view while they scroll.
+     display: contents lets its two parts be placed on their own. */
+  .st-key-predict_columns > * > * > [data-testid="stColumn"]:last-child,
+  .st-key-predict_columns > * > * > [data-testid="stColumn"]:last-child > [data-testid="stVerticalBlock"] {
+    display: contents;
+  }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-result_summary) {
+    order: -1;
+    position: sticky;
+    top: 60px;
+    z-index: 5;
+  }
+  .st-key-result_summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0 1rem;
+    padding: 0.5rem 0 1.25rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  }
+  .st-key-result_summary > :last-child { grid-column: 1 / -1; }
+  .st-key-result_summary h2 { font-size: 1.375rem; padding: 0; }
+  .st-key-result_summary [data-testid="stMetricValue"] { font-size: 1.625rem; line-height: 1.2; }
+
+  /* Room for the table buttons, which would cover the heading. */
+  [data-testid="stElementContainer"]:has([data-testid="stDataFrame"]) { margin-top: 1.75rem; }
+}
+
+/* Phone: one input per row, less empty space, figures that scroll. */
+@container main (max-width: 559px) {
+  [data-testid="stMainBlockContainer"] { padding-top: 4.5rem; padding-bottom: 4rem; }
+  [data-testid="stMainBlockContainer"] h1 { font-size: 2rem; }
+  .st-key-input_columns > * > [data-testid="stHorizontalBlock"] { flex-direction: column; }
+  .st-key-input_columns > * > * > [data-testid="stColumn"] { width: 100%; flex: none; }
+  [class*="st-key-wide_figure_"] { overflow-x: auto; }
+  [class*="st-key-wide_figure_"] :has(img) { width: max-content; max-width: none; }
+  [class*="st-key-wide_figure_"] img { height: 280px; width: auto !important; max-width: none; }
+  .st-key-wide_figure_error_analysis img, .st-key-wide_figure_partial_dependence img { height: 440px; }
+  .st-key-wide_figure_decision_tree_top_levels img { height: 520px; }
+}
+
+/* A phone on its side is too short to give up room for a pinned result. */
+@media (max-height: 500px) {
+  [data-testid="stLayoutWrapper"]:has(> .st-key-result_summary) { position: static !important; }
+}
+
+/* Touch: 44 px targets, and 16 px text so phones don't zoom into a field. */
+@media (pointer: coarse), (max-width: 640px) {
+  [data-testid="stNumberInputContainer"], [data-testid="stSelectbox"] [role="group"] { height: 44px; }
+  [data-testid="stNumberInputField"], [data-testid="stSelectbox"] input { font-size: 16px; }
+  [data-testid="stNumberInputContainer"] button { min-width: 44px; }
+  [data-testid="stTab"], [data-testid="stRadioOption"], [data-testid="stCheckbox"] > label,
+  [data-testid="stExpander"] summary { min-height: 44px; align-items: center; }
+}
+</style>
+"""
+
 
 def feature_help(feature):
     """
@@ -283,7 +379,8 @@ def show_prediction_page(model_info, models, model_name, threshold):
     Returns:
         Nothing (draws on the page).
     """
-    column_inputs, column_result = st.columns([3, 2], gap="large")
+    with st.container(key="predict_columns"):
+        column_inputs, column_result = st.columns([3, 2], gap="large")
 
     with column_inputs:
         start_choice = st.radio(
@@ -297,7 +394,8 @@ def show_prediction_page(model_info, models, model_name, threshold):
         key_prefix = start_choice + "_"
 
         session_values = {}
-        column_pages, column_behaviour = st.columns(2)
+        with st.container(key="input_columns"):
+            column_pages, column_behaviour = st.columns(2)
         with column_pages:
             st.subheader("Pages visited", anchor=False)
             for feature in COUNT_FEATURES + DURATION_FEATURES:
@@ -327,12 +425,18 @@ def show_prediction_page(model_info, models, model_name, threshold):
     result = predict_session(models[model_name], session, threshold)
 
     with column_result:
+        result_summary = st.container(key="result_summary")
+        result_details = st.container(key="result_details")
+
+    with result_summary:
         if result["passes_threshold"]:
             st.header("Send the discount offer", anchor=False)
         else:
             st.header("Don't send the offer", anchor=False)
         st.metric("Purchase probability", "{:.1%}".format(result["probability"]))
         st.markdown(probability_bar(result["probability"], threshold), unsafe_allow_html=True)
+
+    with result_details:
         st.caption(
             f"The line marks the business threshold, {threshold:.2f}: the offer goes out when the "
             f"probability reaches it. At the default 0.5 cutoff the model predicts {result['label']}."
@@ -389,7 +493,12 @@ def show_figure(file_name):
         Nothing.
     """
     path = os.path.join(FIGURES_FOLDER, file_name)
-    if os.path.isfile(path):
+    if not os.path.isfile(path):
+        return
+    if file_name in WIDE_FIGURES:
+        with st.container(key="wide_figure_" + file_name.replace(".png", "")):
+            st.image(path, width="stretch")
+    else:
         st.image(path, width="stretch")
 
 
@@ -406,34 +515,44 @@ def show_comparison_page(model_info):
         "Best model by cross-validated F1: **" + model_info["best_model"] + "**. "
         "XGBoost is a benchmark beyond the course; the Decision Tree and KNN are the main models."
     )
+    # Only the open tab is filled in, so the first load doesn't have to
+    # prepare every figure in the project.
     scores_tab, threshold_tab, drivers_tab, ablation_tab, errors_tab, reliability_tab = st.tabs(
-        ["Scores", "Threshold", "What drives predictions", "Without PageValues", "Errors", "Reliability"]
+        ["Scores", "Threshold", "What drives predictions", "Without PageValues", "Errors", "Reliability"],
+        key="comparison_tab",
+        on_change="rerun",
     )
-    with scores_tab:
-        show_table("Test-set scores (threshold 0.5)", "model_comparison.csv")
-        show_figure("roc_curves.png")
-        show_figure("confusion_matrices.png")
-        show_table("95% bootstrap confidence intervals (test set)", "confidence_intervals.csv")
-        show_table("McNemar's test: do two models make different mistakes?", "mcnemar_tests.csv")
-    with threshold_tab:
-        show_table("Default vs best F1 vs best profit", "threshold_comparison.csv")
-        show_figure("profit_vs_threshold.png")
-        show_figure("sensitivity_thresholds.png")
-    with drivers_tab:
-        show_figure("permutation_importance.png")
-        show_figure("partial_dependence.png")
-        show_figure("decision_tree_top_levels.png")
-    with ablation_tab:
-        show_table("Scores without PageValues", "ablation_metrics.csv")
-        show_figure("ablation_scores.png")
-    with errors_tab:
-        show_figure("error_analysis.png")
-        show_figure("slice_scores.png")
-    with reliability_tab:
-        show_figure("learning_curves.png")
-        show_figure("validation_curves.png")
-        show_table("Calibration before and after isotonic calibration", "calibration_summary.csv")
-        show_figure("calibration_before_after.png")
+    if scores_tab.open:
+        with scores_tab:
+            show_table("Test-set scores (threshold 0.5)", "model_comparison.csv")
+            show_figure("roc_curves.png")
+            show_figure("confusion_matrices.png")
+            show_table("95% bootstrap confidence intervals (test set)", "confidence_intervals.csv")
+            show_table("McNemar's test: do two models make different mistakes?", "mcnemar_tests.csv")
+    if threshold_tab.open:
+        with threshold_tab:
+            show_table("Default vs best F1 vs best profit", "threshold_comparison.csv")
+            show_figure("profit_vs_threshold.png")
+            show_figure("sensitivity_thresholds.png")
+    if drivers_tab.open:
+        with drivers_tab:
+            show_figure("permutation_importance.png")
+            show_figure("partial_dependence.png")
+            show_figure("decision_tree_top_levels.png")
+    if ablation_tab.open:
+        with ablation_tab:
+            show_table("Scores without PageValues", "ablation_metrics.csv")
+            show_figure("ablation_scores.png")
+    if errors_tab.open:
+        with errors_tab:
+            show_figure("error_analysis.png")
+            show_figure("slice_scores.png")
+    if reliability_tab.open:
+        with reliability_tab:
+            show_figure("learning_curves.png")
+            show_figure("validation_curves.png")
+            show_table("Calibration before and after isotonic calibration", "calibration_summary.csv")
+            show_figure("calibration_before_after.png")
 
 
 REPO_URL = "https://github.com/pxnz3r/Predator"
@@ -449,7 +568,8 @@ def show_overview_page(model_info):
     Returns:
         Nothing.
     """
-    column_text, column_side = st.columns([3, 2], gap="large")
+    with st.container(key="overview_columns"):
+        column_text, column_side = st.columns([3, 2], gap="large")
 
     with column_text:
         st.markdown(
@@ -469,8 +589,7 @@ def show_overview_page(model_info):
         st.markdown(
             "1. Open **Predict a session** and pick where to start: a typical session, a real "
             "buyer or a real browser from the dataset.\n"
-            "2. Change any input. The decision and the purchase probability on the right update "
-            "as you go.\n"
+            "2. Change any input. The decision and the purchase probability update as you go.\n"
             "3. In the sidebar, switch the model or change the business assumptions. The business "
             "threshold moves to the most profitable value for them. On a phone, the sidebar opens "
             "from the arrow at the top left.\n"
@@ -547,6 +666,7 @@ def main():
         Nothing.
     """
     st.set_page_config(page_title="Predator: purchase prediction", layout="wide")
+    st.html(RESPONSIVE_STYLE)
     st.title("Predator", anchor=False)
 
     if not models_are_available():
