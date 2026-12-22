@@ -24,8 +24,8 @@ import time
 import warnings
 
 from predator import calibration, curves, data, errors, evaluate, explain, significance, threshold, train
-from predator.predict import prepare_session
 from predator.models import DECISION_TREE, KNN_UNDERSAMPLED, MODEL_FILE_NAMES, XGBOOST
+from predator.predict import prepare_session
 
 # Some libraries print warnings that are not useful for a student run.
 warnings.filterwarnings("ignore", category=FutureWarning)
