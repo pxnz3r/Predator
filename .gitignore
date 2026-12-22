@@ -23,6 +23,10 @@ venv/
 .DS_Store
 Thumbs.db
 
+# Coursework files with personal details (proposal, report). Never commit.
+private/
+*.docx
+
 # Kaggle credentials and local notebook runs
 kaggle.json
 kaggle/output/
