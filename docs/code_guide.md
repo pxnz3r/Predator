@@ -6,6 +6,7 @@ What each file does, its main functions, and how they connect.
 
 ```mermaid
 flowchart LR
+  style["style.py<br/>chart colors and fonts"] --> data
   data["data.py<br/>find, load, check, EDA, split"] --> preprocess["preprocess.py<br/>ColumnTransformer pipelines"]
   models["models.py<br/>models + grids"] --> train
   preprocess --> train["train.py<br/>GridSearchCV, out-of-fold, save"]
@@ -24,6 +25,15 @@ flowchart LR
 
 `main.py` calls the steps in order. `predict.py` and `app.py` only read what `main.py` saved.
 
+## `predator/style.py`
+
+The colors of every chart are at the top of this file, so one change here changes them all.
+
+| Function | What it does |
+|---|---|
+| `set_chart_style()` | Sets the fonts, background, grid and line width for all charts |
+| `add_heading()` | Writes the main title of a figure in the top left corner |
+
 ## `predator/data.py`
 
 | Function | What it does |
@@ -41,8 +51,7 @@ Also holds the shared constants: `NUMERICAL_FEATURES`, `CATEGORICAL_FEATURES`, `
 
 | Function | What it does |
 |---|---|
-| `build_preprocessor(numerical, categorical, scale_numbers)` | `ColumnTransformer`: `StandardScaler` (or passthrough for trees) + `OneHotEncoder(handle_unknown="ignore")` |
-| `build_pipeline(model, ...)` | `Pipeline([("preprocess", ...), ("model", model)])` |
+| `build_pipeline(model, ...)` | Joins the preprocessing and the model: `StandardScaler` (or passthrough for trees) + `OneHotEncoder(handle_unknown="ignore")` in a `ColumnTransformer`, then the model |
 | `get_feature_names(fitted_pipeline)` | Column names after one-hot encoding, e.g. `Month_Nov` |
 | `undersample_training_data(features, target)` | All buyers plus an equal random sample of non-buyers |
 
@@ -52,10 +61,9 @@ Model name constants (`DECISION_TREE`, `KNN`, `KNN_UNDERSAMPLED`, `NAIVE_BAYES`,
 
 | Function | What it does |
 |---|---|
-| `make_decision_tree()`, `make_knn()`, `make_naive_bayes()`, `make_xgboost(scale_pos_weight)` | Create unfitted models; the docstrings explain each algorithm |
+| `make_model(model_name, scale_pos_weight)` | Creates an untrained model by name; the comments explain each algorithm |
 | `get_parameter_grids()` | The GridSearchCV grid for each model |
 | `uses_scaling(model_name)` | `False` for the tree models |
-| `make_model(model_name, scale_pos_weight)` | Create any model by name |
 
 ## `predator/train.py`
 
@@ -72,8 +80,7 @@ Model name constants (`DECISION_TREE`, `KNN`, `KNN_UNDERSAMPLED`, `NAIVE_BAYES`,
 
 | Function | What it does |
 |---|---|
-| `evaluate_model(...)` | Accuracy, precision, recall, F1, ROC-AUC, confusion matrix, report for one model |
-| `build_comparison_table(...)` | All models in one table; saves `model_comparison.csv` and `classification_reports.txt` |
+| `build_comparison_table(...)` | Accuracy, precision, recall, F1 and ROC-AUC of all models in one table; saves `model_comparison.csv` and `classification_reports.txt` |
 | `choose_best_model(table)` | Highest CV F1 |
 | `evaluate_slices(...)` | Precision, recall and F1 per visitor type, month and region |
 | `plot_roc_curves`, `plot_confusion_matrices`, `plot_metric_comparison` | Result plots |
@@ -96,7 +103,7 @@ Business assumptions at the top: `AVERAGE_ORDER_PROFIT`, `OFFER_COST`, `OFFER_CO
 
 | Function | What it does |
 |---|---|
-| `profit_per_outcome()` | Profit for a TP, FP, FN and TN |
+| `profit_per_outcome()` | Profit for a TP and an FP (no offer means no cost and no extra profit) |
 | `calculate_profit(true_target, probabilities, threshold)` | Total profit and outcome counts at one threshold |
 | `build_threshold_curve(...)` | Profit, precision, recall, F1 for thresholds 0.01 to 0.99 |
 | `find_best_thresholds(curve)` | Best-F1 and best-profit thresholds |
@@ -126,7 +133,7 @@ Business assumptions at the top: `AVERAGE_ORDER_PROFIT`, `OFFER_COST`, `OFFER_CO
 | Function | What it does |
 |---|---|
 | `calibrate_model(pipeline, train_features, train_target)` | Isotonic `CalibratedClassifierCV` on the training folds |
-| `plot_reliability_diagram(...)` | Predicted probability against the real purchase rate, with Brier scores |
+| `start_reliability_plot`, `draw_reliability_line`, `finish_reliability_plot` | Predicted probability against the real purchase rate, with Brier scores |
 | `run_calibration_analysis(...)` | Brier, ROC-AUC and break-even profit before and after calibration |
 
 ## `predator/errors.py`
@@ -150,12 +157,28 @@ Business assumptions at the top: `AVERAGE_ORDER_PROFIT`, `OFFER_COST`, `OFFER_CO
 | `load_model_by_name(name, model_info)` | Loads one saved pipeline |
 | `main()` | The command line: `python -m predator.predict FILE [--model NAME]` |
 
+## `predator/hunt.py`
+
+The app opens on a small shop. When the visitor leaves it, the page sends the list of pages and seconds, and this file judges it.
+
+| Function | What it does |
+|---|---|
+| `make_page(...)` | One shop page: its type and its preset page value, bounce rate and exit rate |
+| `clean_visits(value)` | Keeps only valid pages and times from what the browser sent |
+| `make_session(visits, ...)` | Turns the visit into the 17 features. One real second counts as ten |
+| `trace_path(tree_pipeline, session)` | The questions the Decision Tree asked, with the probability before and after each |
+| `biggest_clues(clues)` | The three features that moved the probability most |
+| `find_escape(...)` | The first single change that flips the verdict |
+| `judge_visits(...)` | Runs all of the above, plus the probability after each click and the answer of all five models |
+
 ## Other files
 
 | File | Purpose |
 |---|---|
 | `main.py` | Runs the whole pipeline; `build_model_info()` collects what the app needs |
-| `app.py` | Streamlit demo: prediction page (inputs, probability bar, decision, importance, decision path) and comparison page |
+| `hunt_page/` | The page of the hunt: `hunt.js` counts the seconds and tells the story, `eye.js` and `grain.js` draw the eye and the objects |
+| `assets/` | Logo and tab icon |
+| `app.py` | Streamlit demo: the hunt, then the evidence room with a prediction page (inputs, probability bar, decision, importance, decision path) and comparison page |
 | `examples/*.json` | Two real test-set sessions (a buyer and a browser) for the CLI and the app |
 | `tests/` | pytest: data loads, pipelines fit, prediction output is valid, profit and threshold logic |
 | `scripts/build_notebooks.py` | Builds both notebooks from one story; the Kaggle one gets the package source inline |

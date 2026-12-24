@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.png" width="220" alt="Predator logo: a mouse cursor hitting a rose at the centre of a target">
+
 <h1>Predator</h1>
 
 <p>Predicts whether an online shopping session ends in a purchase, and explains which behaviours drive the prediction.<br>Decision Tree and KNN, a Naive Bayes baseline and an XGBoost benchmark, with a profit-based decision threshold and a Streamlit demo.</p>
@@ -11,7 +13,7 @@
 <a href="https://predator.streamlit.app"><img src="https://static.streamlit.io/badges/streamlit_badge_black_white.svg" alt="Open in Streamlit"></a>
 </p>
 
-<p><a href="https://predator.streamlit.app">Live demo</a> · <a href="https://www.kaggle.com/code/YOUR_KAGGLE_USERNAME/predator-purchase-prediction">Kaggle notebook</a> · <a href="docs/results.md">Results</a> · <a href="docs/methodology.md">Methodology</a> · <a href="docs/model_card.md">Model card</a></p>
+<p><a href="https://predator.streamlit.app">Live demo</a> · <a href="https://predator.streamlit.app/?view=analysis">Full analysis</a> · <a href="https://www.kaggle.com/code/YOUR_KAGGLE_USERNAME/predator-purchase-prediction">Kaggle notebook</a> · <a href="docs/results.md">Results</a> · <a href="docs/methodology.md">Methodology</a> · <a href="docs/model_card.md">Model card</a></p>
 
 <img src="outputs/figures/permutation_importance.png" width="720" alt="Permutation importance heatmap: PageValues dominates for every model">
 
@@ -30,6 +32,8 @@
 
 **One command for the whole study.** `python main.py` runs every step in about 4 minutes on a 4-core machine and writes 23 figures and 21 result files to `outputs/`.
 
+**A demo that watches you.** The app opens as a small shop. Browse, leave, and the Decision Tree replays your visit click by click, walks you down its questions and gives its verdict next to the other models. One second counts as ten seconds of shop time, and page value, bounce rate and exit rate are preset per page because they can't be measured live.
+
 **Honest evaluation.** Preprocessing is fitted on training data only, the best model and thresholds are chosen on cross-validation, and the test set is used once.
 
 **Explanations, not just scores.** Every model is compared on the same 17 features, the Decision Tree is drawn, and the app prints the exact path of questions the tree asked for any session.
@@ -38,7 +42,7 @@
 
 **Limits stated up front.** A [model card](docs/model_card.md) covers intended use, per-group performance and risks, including whether `PageValues` leaks the answer.
 
-**Readable code.** Plain functions with docstrings and comments that explain the AI concepts as they come up: entropy and information gain, distances and scaling, the Naive Bayes assumption, boosting, cross-validation, data leakage and thresholds.
+**Readable code.** Plain functions with one or two line comments that explain each step and the AI concepts as they come up: entropy and information gain, distances and scaling, the Naive Bayes assumption, boosting, cross-validation, data leakage and thresholds.
 
 ## Results
 
@@ -130,7 +134,9 @@ Business threshold:    0.50 -> YES - send the discount offer
 |---|---|
 | `predator/` | The package: `data`, `preprocess`, `models`, `train`, `evaluate`, `significance`, `curves`, `explain`, `calibration`, `threshold`, `errors`, `predict` |
 | `main.py` | The whole pipeline in one command |
-| `app.py` | Streamlit demo: prediction with decision path, and model comparison |
+| `app.py` | Streamlit demo: the hunt first, with the full analysis one click away (prediction with decision path, and model comparison) |
+| `hunt_page/` | The hunt: a small shop that times your visit, then shows how the Decision Tree judged it. `predator/hunt.py` does the judging |
+| `assets/` | Logo and tab icon |
 | `notebooks/predator_walkthrough.ipynb` | Step-by-step walkthrough with explanations |
 | `kaggle/` | Self-contained Kaggle notebook and `kernel-metadata.json` |
 | `models/` | Trained pipelines, `model_info.json` and out-of-fold probabilities used by the app |

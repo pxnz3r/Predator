@@ -14,6 +14,8 @@ All numbers come from `python main.py` with `random_state=42`: 9,864 training se
 
 CV F1 is the 5-fold cross-validated F1 on the training data at the real class balance, and is what the best model is chosen by.
 
+![Comparison of all models](../outputs/figures/metric_comparison.png)
+
 ![ROC curves](../outputs/figures/roc_curves.png)
 
 ![Confusion matrices](../outputs/figures/confusion_matrices.png)
