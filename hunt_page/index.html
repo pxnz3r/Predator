@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Still Life</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="hunt.css">
+</head>
+<body>
+<canvas id="grain" aria-hidden="true"></canvas>
+<div id="shop"></div>
+<div id="lineup" aria-hidden="true"></div>
+<div id="hunt" hidden>
+  <canvas id="route" aria-hidden="true"></canvas>
+  <div id="eye"></div>
+  <main id="scene" aria-live="polite"></main>
+  <nav id="ways" aria-label="Story">
+    <span>
+      <button id="how" type="button">How this works</button>
+      <button id="analysis" type="button">Full analysis</button>
+    </span>
+    <span>
+      <button id="back" type="button">Back</button>
+      <button id="next" type="button">Next</button>
+      <button id="skip" type="button">Skip</button>
+    </span>
+  </nav>
+</div>
+<dialog id="note" aria-labelledby="note-title">
+  <h2 id="note-title">How this works</h2>
+  <p>One second here counts as ten seconds of shop time, because the real sessions in the data last minutes.</p>
+  <p>Page value, bounce rate and exit rate come from Google Analytics history and cannot be measured live, so each shop page carries a preset number.</p>
+  <p>Browser, region, operating system and traffic source use the most common values.</p>
+  <p>Nothing is stored or sent anywhere except this app.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script src="eye.js"></script>
+<script src="grain.js"></script>
+<script src="hunt.js"></script>
+</body>
+</html>

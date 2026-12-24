@@ -4,6 +4,9 @@ app.py - Streamlit demo for Predator.
 Run it from the project folder (after python main.py):
     streamlit run app.py
 
+The app opens on the hunt: a small shop (the page in hunt_page/) that
+judges the visit. The evidence room holds the three pages below.
+
 Page 0 (Overview): what the project is and how to use and read the app.
 Page 1 (Predict a session): enter a session's features and see the
 purchase probability, the decision at the business threshold and the
@@ -11,13 +14,16 @@ main factors behind the prediction.
 Page 2 (Model comparison): the comparison tables and key figures.
 """
 
+import datetime
 import json
 import os
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from predator.explain import describe_decision_path
+from predator.hunt import judge_visits
 from predator.models import DECISION_TREE, MODEL_NAMES
 from predator.predict import load_model_by_name, predict_session, prepare_session
 from predator.threshold import break_even_probability, find_best_profit_threshold
@@ -26,6 +32,26 @@ from predator.train import MODELS_FOLDER, OUT_OF_FOLD_FILE, load_out_of_fold_pro
 OUTPUTS_FOLDER = "outputs"
 FIGURES_FOLDER = os.path.join(OUTPUTS_FOLDER, "figures")
 EXAMPLES_FOLDER = "examples"
+HUNT_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hunt_page")
+LOGO_FILE = os.path.join("assets", "logo.png")
+ICON_FILE = os.path.join("assets", "favicon.png")
+
+# The hunt covers the whole window, so Streamlit's own header, sidebar and
+# padding are hidden. These rules are only on the page while the hunt is open.
+HUNT_STYLE = """
+<style>
+[data-testid="stHeader"], [data-testid="stSidebar"], [data-testid="stToolbar"],
+[data-testid="stDecoration"], [data-testid="stStatusWidget"] { display: none !important; }
+[data-testid="stMain"] { overflow: hidden; }
+[data-testid="stMainBlockContainer"] { padding: 0; }
+/* No fading while Python is judging the visit. */
+[data-stale="true"] { opacity: 1 !important; }
+iframe[title$=".hunt"] {
+  position: fixed; inset: 0; z-index: 999999; border: 0;
+  width: 100vw !important; height: 100vh !important; height: 100dvh !important;
+}
+</style>
+"""
 
 # Readable label for every dataset column.
 FEATURE_LABELS = {
@@ -80,6 +106,7 @@ WIDE_FIGURES = [
     "decision_tree_top_levels.png",
     "error_analysis.png",
     "learning_curves.png",
+    "metric_comparison.png",
     "partial_dependence.png",
     "profit_vs_threshold.png",
     "sensitivity_thresholds.png",
@@ -525,6 +552,7 @@ def show_comparison_page(model_info):
     if scores_tab.open:
         with scores_tab:
             show_table("Test-set scores (threshold 0.5)", "model_comparison.csv")
+            show_figure("metric_comparison.png")
             show_figure("roc_curves.png")
             show_figure("confusion_matrices.png")
             show_table("95% bootstrap confidence intervals (test set)", "confidence_intervals.csv")
@@ -658,18 +686,56 @@ def show_overview_page(model_info):
         )
 
 
+def show_hunt(model_info, models):
+    """
+    The hunt: draw the shop full screen and answer what it sends back.
+
+    Inputs:
+        model_info: the saved model information.
+        models: dictionary name -> pipeline.
+    Returns:
+        Nothing.
+    """
+    st.html(HUNT_STYLE)
+    hunt = components.declare_component("hunt", path=HUNT_FOLDER)
+    value = hunt(result=st.session_state.get("hunt_result"), key="hunt", default=None)
+
+    # The component keeps sending its last value, so each id is handled once
+    if not isinstance(value, dict) or not isinstance(value.get("id"), str):
+        return
+    if value["id"] == st.session_state.get("hunt_handled"):
+        return
+
+    if value.get("action") == "judge":
+        st.session_state["hunt_handled"] = value["id"]
+        st.session_state["hunt_result"] = judge_visits(
+            value.get("visits"),
+            value.get("returning") is True,
+            datetime.date.today(),
+            model_info,
+            models,
+            value["id"],
+        )
+        st.rerun()
+    if value.get("action") == "evidence":
+        st.session_state["hunt_handled"] = value["id"]
+        st.session_state["hunt_result"] = None
+        st.session_state["view"] = "evidence"
+        st.rerun()
+
+
 def main():
     """
-    Build the whole app: sidebar settings and the three pages.
+    Build the whole app: the hunt, or the evidence room with its sidebar
+    settings and three pages.
 
     Returns:
         Nothing.
     """
-    st.set_page_config(page_title="Predator: purchase prediction", layout="wide")
-    st.html(RESPONSIVE_STYLE)
-    st.title("Predator", anchor=False)
+    st.set_page_config(page_title="Predator: purchase prediction", page_icon=ICON_FILE, layout="wide")
 
     if not models_are_available():
+        st.title("Predator", anchor=False)
         st.error(
             "No trained models found in models/. Train them first by running this in the project folder:"
         )
@@ -677,6 +743,24 @@ def main():
         st.stop()
 
     model_info, models, out_of_fold = load_everything()
+
+    # A link ending in ?view=analysis skips the hunt
+    if "view" not in st.session_state:
+        if st.query_params.get("view") == "analysis":
+            st.session_state["view"] = "evidence"
+        else:
+            st.session_state["view"] = "hunt"
+
+    if st.session_state["view"] != "evidence":
+        show_hunt(model_info, models)
+        return
+
+    st.html(RESPONSIVE_STYLE)
+    st.image(LOGO_FILE, width=120)
+    st.title("Predator", anchor=False)
+    if st.button("Back to the hunt"):
+        st.session_state["view"] = "hunt"
+        st.rerun()
 
     with st.sidebar:
         best_model = model_info["best_model"]
