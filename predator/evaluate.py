@@ -1,23 +1,7 @@
-"""
-evaluate.py - Scoring the models on the test set and drawing result plots.
-
-The metrics, in plain words (a "positive" is a session that buys):
-    - Accuracy: share of all sessions predicted correctly. Misleading here,
-      because always saying "no purchase" already gets about 85%.
-    - Precision: of the sessions we flagged as buyers, how many really bought.
-    - Recall: of the real buyers, how many we found.
-    - F1: one number that balances precision and recall (their harmonic mean).
-    - ROC-AUC: the chance that a random buyer gets a higher probability than
-      a random non-buyer. 0.5 is guessing, 1.0 is perfect. It does not
-      depend on the 0.5 decision threshold.
-    - Confusion matrix: a 2x2 table of true/false positives and negatives.
-"""
+# Scores the models on the test data and draws the result plots.
 
 import os
 
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -32,333 +16,265 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-from predator.data import save_figure
-from predator.models import MODEL_COLORS, MODEL_ROLES
+from predator.data import MONTH_ORDER, save_figure
+from predator.models import MODEL_COLORS, MODEL_LINES, MODEL_ROLES
+from predator.style import BACKGROUND_COLOR, GRID_COLOR, RED_MAP, SOFT_TEXT_COLOR, TEXT_COLOR, add_heading
 
 OUTPUTS_FOLDER = "outputs"
 
 
+# Get the probability of a purchase for each session
 def get_purchase_probabilities(pipeline, features):
-    """
-    Get the predicted probability of a purchase for each session.
-
-    predict_proba() returns two columns: P(no purchase) and P(purchase).
-    We keep the second one.
-
-    Inputs:
-        pipeline: a fitted pipeline.
-        features: DataFrame of sessions.
-    Returns:
-        A numpy array of probabilities between 0 and 1.
-    """
+    # predict_proba gives two columns: no purchase and purchase
     return pipeline.predict_proba(features)[:, 1]
 
 
-def evaluate_model(model_name, pipeline, test_features, test_target, threshold=0.5):
-    """
-    Compute all the test-set metrics for one model.
-
-    A session is predicted as a buyer when its probability is at least the
-    threshold (0.5 by default; see threshold.py for choosing a better one).
-
-    Inputs:
-        model_name: the model's name (used in the report).
-        pipeline: a fitted pipeline.
-        test_features, test_target: the test data.
-        threshold: the probability cutoff for predicting "purchase".
-    Returns:
-        A dictionary with the metrics, the confusion matrix and the
-        classification report text.
-    """
-    probabilities = get_purchase_probabilities(pipeline, test_features)
-    predictions = (probabilities >= threshold).astype(int)
-
-    metrics = {
-        "model": model_name,
-        "accuracy": accuracy_score(test_target, predictions),
-        "precision": precision_score(test_target, predictions, zero_division=0),
-        "recall": recall_score(test_target, predictions),
-        "f1": f1_score(test_target, predictions),
-        "roc_auc": roc_auc_score(test_target, probabilities),
-        "confusion_matrix": confusion_matrix(test_target, predictions),
-        "report": classification_report(
-            test_target, predictions, target_names=["No purchase", "Purchase"], digits=3
-        ),
-    }
-    return metrics
-
-
+# Score every model on the test data and put the scores in one table
 def build_comparison_table(models, training_results, test_features, test_target, file_prefix=""):
-    """
-    Evaluate every model and put the scores in one table.
-
-    It also prints each model's confusion matrix and classification report,
-    and saves the reports to outputs/<file_prefix>classification_reports.txt.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        training_results: the dictionary from train.train_all_models()
-            (used for the cross-validated F1 column).
-        test_features, test_target: the test data.
-        file_prefix: added to both file names, so the ablation run
-            (file_prefix="ablation_") does not overwrite the main results.
-    Returns:
-        A pandas DataFrame with one row per model, also saved to
-        outputs/<file_prefix>model_comparison.csv.
-    """
-    print("\nEvaluating models on the test set (threshold 0.5)...")
+    os.makedirs(OUTPUTS_FOLDER, exist_ok=True)
     rows = []
-    report_text = ""
+    reports = ""
 
-    for model_name, pipeline in models.items():
-        metrics = evaluate_model(model_name, pipeline, test_features, test_target)
+    for model_name in models:
+        probabilities = get_purchase_probabilities(models[model_name], test_features)
+        predictions = (probabilities >= 0.5).astype(int)
+
+        # Precision: how many flagged sessions really bought
+        # Recall: how many real buyers were found, F1 is the balance of the two
         rows.append(
             {
                 "Model": model_name,
                 "Role": MODEL_ROLES[model_name],
                 "CV F1": training_results[model_name]["cv_f1"],
-                "Accuracy": metrics["accuracy"],
-                "Precision": metrics["precision"],
-                "Recall": metrics["recall"],
-                "F1": metrics["f1"],
-                "ROC-AUC": metrics["roc_auc"],
+                "Accuracy": accuracy_score(test_target, predictions),
+                "Precision": precision_score(test_target, predictions, zero_division=0),
+                "Recall": recall_score(test_target, predictions),
+                "F1": f1_score(test_target, predictions),
+                "ROC-AUC": roc_auc_score(test_target, probabilities),
             }
         )
 
-        matrix = metrics["confusion_matrix"]
-        section = (
-            "=" * 60
-            + "\n"
-            + model_name
-            + "\n"
-            + "=" * 60
-            + "\n"
-            + "Confusion matrix (rows = actual, columns = predicted):\n"
-            + "                 No purchase  Purchase\n"
-            + f"  No purchase    {matrix[0][0]:>11}  {matrix[0][1]:>8}\n"
-            + f"  Purchase       {matrix[1][0]:>11}  {matrix[1][1]:>8}\n\n"
-            + metrics["report"]
-            + "\n"
+        # Keep the detailed report of this model for the text file
+        matrix = confusion_matrix(test_target, predictions)
+        report = classification_report(
+            test_target, predictions, target_names=["No purchase", "Purchase"], digits=3
         )
-        print(section)
-        report_text = report_text + section
+        reports = reports + model_name + "\n\n"
+        reports = reports + "Confusion matrix (rows = actual, columns = predicted):\n"
+        reports = reports + str(matrix) + "\n\n" + report + "\n\n"
+
+    with open(OUTPUTS_FOLDER + "/" + file_prefix + "classification_reports.txt", "w") as file:
+        file.write(reports)
 
     table = pd.DataFrame(rows).round(3)
-
-    os.makedirs(OUTPUTS_FOLDER, exist_ok=True)
-    table.to_csv(os.path.join(OUTPUTS_FOLDER, file_prefix + "model_comparison.csv"), index=False)
-    with open(os.path.join(OUTPUTS_FOLDER, file_prefix + "classification_reports.txt"), "w") as file:
-        file.write(report_text)
-
-    print("Model comparison (test set):")
-    print(table.to_string(index=False))
+    table.to_csv(OUTPUTS_FOLDER + "/" + file_prefix + "model_comparison.csv", index=False)
     return table
 
 
+# Pick the model with the highest cross-validated F1
 def choose_best_model(comparison_table):
-    """
-    Pick the best model by cross-validated F1 on the training data.
-
-    We do not pick by test-set score: the test set is only for reporting.
-    Choosing the winner by test score would quietly tune on the test set.
-
-    Input:
-        comparison_table: the DataFrame from build_comparison_table().
-    Returns:
-        The name of the best model.
-    """
-    best_row = comparison_table.sort_values("CV F1", ascending=False).iloc[0]
-    print(
-        "\nBest model by cross-validated F1:", best_row["Model"], "(CV F1 = {:.3f})".format(best_row["CV F1"])
-    )
-    return best_row["Model"]
+    # The test scores are not used here, because the test data is only for the final report
+    sorted_table = comparison_table.sort_values("CV F1", ascending=False)
+    best_model_name = sorted_table["Model"].iloc[0]
+    print("Best model:", best_model_name)
+    return best_model_name
 
 
-def plot_roc_curves(models, test_features, test_target, filename="roc_curves.png", title=None):
-    """
-    Draw the ROC curve of every model on one plot.
-
-    A ROC curve shows the true positive rate (recall) against the false
-    positive rate for every possible threshold. The closer a curve hugs
-    the top-left corner, the better the model ranks buyers above
-    non-buyers. The dashed diagonal is random guessing.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        test_features, test_target: the test data.
-        filename: name of the image file.
-        title: optional plot title.
-    Returns:
-        The path of the saved plot.
-    """
+# Draw the ROC curve of every model in one plot
+def plot_roc_curves(
+    models, test_features, test_target, filename="roc_curves.png", title="ROC curves on the test set"
+):
     figure, axis = plt.subplots(figsize=(7, 6))
-    for model_name, pipeline in models.items():
-        probabilities = get_purchase_probabilities(pipeline, test_features)
-        # roc_curve tries every threshold and returns the false positive
-        # rate and true positive rate at each one.
+
+    for model_name in models:
+        probabilities = get_purchase_probabilities(models[model_name], test_features)
         false_positive_rate, true_positive_rate, thresholds = roc_curve(test_target, probabilities)
-        area = roc_auc_score(test_target, probabilities)
+        auc = roc_auc_score(test_target, probabilities)
         axis.plot(
             false_positive_rate,
             true_positive_rate,
             color=MODEL_COLORS[model_name],
-            linewidth=2,
-            label=f"{model_name} (AUC = {area:.3f})",
+            linestyle=MODEL_LINES[model_name],
+            label=f"{model_name} (AUC = {auc:.3f})",
         )
-    axis.plot([0, 1], [0, 1], linestyle="--", color="grey", linewidth=1, label="Random guess")
+
+    # A model that only guesses would be on this diagonal line
+    axis.plot([0, 1], [0, 1], color=SOFT_TEXT_COLOR, linewidth=0.8, label="Random guess")
     axis.set_xlabel("False positive rate (non-buyers wrongly flagged)")
     axis.set_ylabel("True positive rate (buyers found)")
-    axis.set_title(title or "ROC curves on the test set")
+    axis.set_title(title)
     axis.legend(loc="lower right")
     return save_figure(figure, filename)
 
 
-def plot_confusion_matrices(models, test_features, test_target, threshold=0.5):
-    """
-    Draw a confusion matrix for every model, side by side.
+# Draw the confusion matrix of every model
+def plot_confusion_matrices(models, test_features, test_target):
+    model_names = list(models)
+    figure, axes = plt.subplots(1, len(model_names), figsize=(4 * len(model_names), 4.6))
 
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        test_features, test_target: the test data.
-        threshold: the probability cutoff for predicting "purchase".
-    Returns:
-        The path of the saved plot.
-    """
-    figure, axes = plt.subplots(1, len(models), figsize=(4.2 * len(models), 4))
-    for axis, (model_name, pipeline) in zip(axes, models.items(), strict=True):
-        probabilities = get_purchase_probabilities(pipeline, test_features)
-        predictions = (probabilities >= threshold).astype(int)
+    for i in range(len(model_names)):
+        probabilities = get_purchase_probabilities(models[model_names[i]], test_features)
+        predictions = (probabilities >= 0.5).astype(int)
         matrix = confusion_matrix(test_target, predictions)
+
+        # Color each row by its percentages, because there are far more non-buyers than buyers
+        shares = matrix / matrix.sum(axis=1).reshape(2, 1)
         sns.heatmap(
-            matrix,
-            annot=True,
-            fmt="d",
-            cmap="Blues",
+            shares,
+            cmap=RED_MAP,
+            vmin=0,
+            vmax=1,
             cbar=False,
+            linewidths=4,
+            linecolor=BACKGROUND_COLOR,
             xticklabels=["No buy", "Buy"],
             yticklabels=["No buy", "Buy"],
-            ax=axis,
+            ax=axes[i],
         )
-        axis.set_xlabel("Predicted label")
-        axis.set_ylabel("True label")
-        axis.set_title(model_name)
-    figure.suptitle(f"Confusion matrices on the test set (threshold {threshold})")
+
+        # Write the count and the percentage in each box
+        for row in range(2):
+            for column in range(2):
+                text_color = TEXT_COLOR
+                if shares[row][column] > 0.45:
+                    text_color = "white"
+                count = f"{matrix[row][column]:,}"
+                share = f"{shares[row][column]:.0%}"
+                axes[i].text(
+                    column + 0.5,
+                    row + 0.47,
+                    count,
+                    ha="center",
+                    color=text_color,
+                    fontsize=19,
+                    weight="semibold",
+                )
+                axes[i].text(column + 0.5, row + 0.66, share, ha="center", color=text_color)
+
+        axes[i].set_xlabel("Predicted")
+        axes[i].set_ylabel("")
+        axes[i].set_title(model_names[i])
+
+    axes[0].set_ylabel("Actual")
+    add_heading(figure, "Confusion matrices on the test set (threshold 0.5)")
     figure.tight_layout()
     return save_figure(figure, "confusion_matrices.png")
 
 
+# Compare all the models, with one box of bars for each score
 def plot_metric_comparison(comparison_table):
-    """
-    Grouped bar chart of precision, recall, F1 and ROC-AUC for every model.
+    metrics = ["F1", "ROC-AUC", "Precision", "Recall"]
+    questions = [
+        "Overall balance",
+        "Puts buyers above non-buyers",
+        "Flagged sessions that bought",
+        "Buyers that were found",
+    ]
 
-    Input:
-        comparison_table: the DataFrame from build_comparison_table().
-    Returns:
-        The path of the saved plot.
-    """
-    metric_names = ["Precision", "Recall", "F1", "ROC-AUC"]
-    number_of_models = len(comparison_table)
-    bar_width = 0.8 / number_of_models
+    # barh draws from the bottom up, so the best F1 goes last to be at the top
+    table = comparison_table.sort_values("F1")
+    figure, axes = plt.subplots(1, 4, figsize=(17, 5.2), sharey=True)
 
-    figure, axis = plt.subplots(figsize=(10, 5))
-    for index, row in comparison_table.reset_index(drop=True).iterrows():
-        positions = [metric_index + index * bar_width for metric_index in range(len(metric_names))]
-        values = [row[metric] for metric in metric_names]
-        axis.bar(positions, values, width=bar_width, label=row["Model"], color=MODEL_COLORS[row["Model"]])
+    for i in range(4):
+        scores = table[metrics[i]]
+        for j in range(len(table)):
+            model_name = table["Model"].iloc[j]
+            score = scores.iloc[j]
 
-    axis.set_xticks([metric_index + 0.4 - bar_width / 2 for metric_index in range(len(metric_names))])
-    axis.set_xticklabels(metric_names)
-    axis.set_ylim(0, 1)
-    axis.set_ylabel("Score on the test set")
-    axis.set_title("Model comparison (threshold 0.5)")
-    axis.legend(loc="upper left", fontsize=9)
+            # A light bar shows how far the score is from a perfect 1.0
+            axes[i].barh(model_name, 1, color=GRID_COLOR, height=0.5)
+            axes[i].barh(model_name, score, color=MODEL_COLORS[model_name], height=0.5)
+
+            # The best score of each box is bold
+            weight = "normal"
+            if score == scores.max():
+                weight = "bold"
+            axes[i].text(1.04, j, f"{score:.2f}", va="center", fontsize=14, fontweight=weight)
+
+        axes[i].set_title(metrics[i] + "\n", fontsize=16)
+        axes[i].text(0, 1.03, questions[i], transform=axes[i].transAxes, color=SOFT_TEXT_COLOR)
+        axes[i].set_xlim(0, 1.2)
+        axes[i].set_xticks([])
+        axes[i].grid(False)
+        axes[i].spines[["left", "bottom"]].set_visible(False)
+        axes[i].tick_params(axis="y", labelsize=13, labelcolor=TEXT_COLOR)
+
+    add_heading(figure, "Which model is best? Scores on the test set (threshold 0.5)")
+    figure.tight_layout()
     return save_figure(figure, "metric_comparison.png")
 
 
-SLICE_COLUMNS = ["VisitorType", "Month", "Region"]
-
-
-def evaluate_slices(models, model_names, test_features, test_target, threshold=0.5):
-    """
-    Score the models separately on groups of sessions ("slices"), e.g.
-    only new visitors, or only November.
-
-    One overall F1 can hide a group the model serves badly. Slices with
-    few buyers give noisy scores, so the buyer count is kept next to
-    every score.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        model_names: the models to analyse.
-        test_features, test_target: the test data.
-        threshold: the probability cutoff.
-    Returns:
-        A DataFrame with one row per model, slice column and value, also
-        saved to outputs/slice_analysis.csv.
-    """
-    print("\nScoring the models on slices of the test set...")
-    true_target = test_target.to_numpy()
+# Score the models on smaller groups, for example only new visitors or only November
+def evaluate_slices(models, model_names, test_features, test_target):
     rows = []
     for model_name in model_names:
-        predictions = (get_purchase_probabilities(models[model_name], test_features) >= threshold).astype(int)
-        for column in SLICE_COLUMNS:
+        probabilities = get_purchase_probabilities(models[model_name], test_features)
+        predictions = (probabilities >= 0.5).astype(int)
+
+        for column in ["VisitorType", "Month", "Region"]:
             for value in sorted(test_features[column].unique()):
-                in_slice = (test_features[column] == value).to_numpy()
-                slice_target = true_target[in_slice]
-                slice_predictions = predictions[in_slice]
+                # Pick only the sessions that belong to this group
+                in_group = (test_features[column] == value).to_numpy()
+                group_target = test_target[in_group]
+                group_predictions = predictions[in_group]
                 rows.append(
                     {
                         "Model": model_name,
                         "Slice": column,
                         "Value": str(value),
-                        "Sessions": int(in_slice.sum()),
-                        "Buyers": int(slice_target.sum()),
-                        "Purchase rate": slice_target.mean(),
-                        "Precision": precision_score(slice_target, slice_predictions, zero_division=0),
-                        "Recall": recall_score(slice_target, slice_predictions, zero_division=0),
-                        "F1": f1_score(slice_target, slice_predictions, zero_division=0),
+                        "Sessions": len(group_target),
+                        "Buyers": group_target.sum(),
+                        "Purchase rate": group_target.mean(),
+                        "Precision": precision_score(group_target, group_predictions, zero_division=0),
+                        "Recall": recall_score(group_target, group_predictions, zero_division=0),
+                        "F1": f1_score(group_target, group_predictions, zero_division=0),
                     }
                 )
 
     table = pd.DataFrame(rows).round(3)
-    table.to_csv(os.path.join(OUTPUTS_FOLDER, "slice_analysis.csv"), index=False)
+    table.to_csv(OUTPUTS_FOLDER + "/slice_analysis.csv", index=False)
     plot_slice_scores(table, model_names)
     return table
 
 
+# Bar charts of F1 for each visitor type and each month
 def plot_slice_scores(slice_table, model_names):
-    """
-    Bar charts of F1 per visitor type and per month, one bar per model.
-
-    Inputs:
-        slice_table: the DataFrame from evaluate_slices().
-        model_names: the models in the table.
-    Returns:
-        The path of the saved plot.
-    """
-    month_order = ["Feb", "Mar", "May", "June", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     figure, axes = plt.subplots(1, 2, figsize=(15, 4.8), gridspec_kw={"width_ratios": [1, 3]})
-    for axis, column in zip(axes, ["VisitorType", "Month"], strict=True):
-        rows = slice_table[slice_table["Slice"] == column]
+    columns = ["VisitorType", "Month"]
+    bar_width = 0.8 / len(model_names)
+
+    for i in range(2):
+        rows = slice_table[slice_table["Slice"] == columns[i]]
+
+        # Show the months in calendar order
         values = list(rows["Value"].unique())
-        if column == "Month":
-            values = [month for month in month_order if month in values]
-        bar_width = 0.8 / len(model_names)
-        for index, model_name in enumerate(model_names):
-            model_rows = rows[rows["Model"] == model_name].set_index("Value").loc[values]
-            positions = [position + index * bar_width for position in range(len(values))]
-            axis.bar(
-                positions, model_rows["F1"], width=bar_width, color=MODEL_COLORS[model_name], label=model_name
+        if columns[i] == "Month":
+            values = MONTH_ORDER
+
+        for j in range(len(model_names)):
+            model_rows = rows[rows["Model"] == model_names[j]].set_index("Value").loc[values]
+            positions = []
+            for k in range(len(values)):
+                positions.append(k + j * bar_width)
+            axes[i].bar(
+                positions,
+                model_rows["F1"],
+                width=bar_width - 0.03,
+                color=MODEL_COLORS[model_names[j]],
+                label=model_names[j],
             )
-        buyer_counts = rows[rows["Model"] == model_names[0]].set_index("Value").loc[values, "Buyers"]
-        labels = [f"{value}\n({count} buyers)" for value, count in zip(values, buyer_counts, strict=True)]
-        axis.set_xticks(
-            [position + bar_width * (len(model_names) - 1) / 2 for position in range(len(values))]
-        )
-        axis.set_xticklabels(labels, fontsize=8)
-        axis.set_ylim(0, 1)
-        axis.set_title("F1 by " + column, fontsize=11)
+
+        # Show how many buyers each group has, because small groups give unreliable scores
+        ticks = []
+        labels = []
+        for k in range(len(values)):
+            ticks.append(k + bar_width * (len(model_names) - 1) / 2)
+            labels.append(f"{values[k]}\n({model_rows['Buyers'].iloc[k]} buyers)")
+        axes[i].set_xticks(ticks, labels, fontsize=8)
+        axes[i].set_ylim(0, 1)
+        axes[i].set_title("F1 by " + columns[i])
+
     axes[0].set_ylabel("F1 (test set, threshold 0.5)")
-    axes[1].legend(fontsize=9)
+    axes[1].legend(ncols=2, loc="upper right", bbox_to_anchor=(1, 1.13))
     figure.tight_layout()
     return save_figure(figure, "slice_scores.png")

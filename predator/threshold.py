@@ -1,27 +1,6 @@
-"""
-threshold.py - Choosing the decision threshold with a business goal in mind.
+# Picks the probability cutoff that earns the shop the most profit.
+# The shop sends a discount offer to every session at or above the cutoff.
 
-A classifier gives a probability, e.g. "this session has a 0.37 chance of
-buying". The decision threshold turns it into a yes/no: flag the session
-as a buyer if the probability is at least the threshold. The default 0.5
-is just a convention. A lower threshold flags more sessions (higher
-recall, lower precision); a higher one flags fewer (the opposite).
-
-The scenario: the shop shows a discount offer to every session the model
-flags as a likely buyer. We pick the threshold that earns the most profit
-under the assumptions below, and compare it with 0.5 and with the
-threshold that gives the best F1 score.
-
-To avoid tuning on the test set, thresholds are chosen on the
-out-of-fold training predictions (see train.out_of_fold_probabilities)
-and only then applied to the test set.
-"""
-
-import os
-
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -31,58 +10,32 @@ from sklearn.metrics import f1_score, precision_score, recall_score
 from predator.data import save_figure
 from predator.evaluate import OUTPUTS_FOLDER, get_purchase_probabilities
 from predator.models import MODEL_COLORS
+from predator.style import BACKGROUND_COLOR, RED_MAP, SOFT_TEXT_COLOR, add_heading
 
-# ---------------------------------------------------------------------------
-# BUSINESS ASSUMPTIONS
-# These numbers are ILLUSTRATIVE ASSUMPTIONS, not facts from the dataset.
-# Change them to match a real shop and re-run main.py; the best threshold
-# will move accordingly.
-# ---------------------------------------------------------------------------
-
-# Profit (not revenue) the shop makes on one average order, in dollars.
+# These three numbers are our own assumptions, they are not in the dataset
+# Profit from one order, in dollars
 AVERAGE_ORDER_PROFIT = 60.0
-
-# What one offer costs the shop (the discount given plus delivery cost),
-# in dollars. Paid for every session we target, buyer or not.
+# Cost of sending one offer, in dollars
 OFFER_COST = 6.0
-
-# Share of a targeted buyer's order profit that we credit to the offer:
-# the fraction of these sales the offer actually wins or saves (the rest
-# would have happened anyway). 0.40 means 40%.
+# Share of the order profit that we get because of the offer
 OFFER_CONVERSION_BOOST = 0.40
 
-# Thresholds we try, from 0.01 to 0.99.
-THRESHOLDS_TO_TRY = np.round(np.arange(0.01, 1.00, 0.01), 2)
+# All cutoffs from 0.01 to 0.99
+THRESHOLDS_TO_TRY = np.arange(1, 100) / 100
+
+# Other values to try, to see how much our assumptions matter
+OFFER_COSTS_TO_TRY = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
+CONVERSION_BOOSTS_TO_TRY = [0.10, 0.20, 0.30, 0.40, 0.50, 0.60]
 
 
+# Profit from one buyer who gets the offer (tp) and one non-buyer who gets it (fp)
 def profit_per_outcome(
     order_profit=AVERAGE_ORDER_PROFIT, offer_cost=OFFER_COST, conversion_boost=OFFER_CONVERSION_BOOST
 ):
-    """
-    The profit from one session for each of the four possible outcomes.
-
-    The three inputs default to the business assumptions above; the
-    sensitivity analysis and the app pass other values.
-
-    - True positive (flagged, really a buyer): profit from the sale the
-      offer secures, minus the offer cost.
-    - False positive (flagged, not a buyer): the offer cost is wasted.
-    - False negative (not flagged, really a buyer): a missed sale. We earn
-      nothing extra from the campaign; the lost chance is reported
-      separately as "missed profit".
-    - True negative (not flagged, not a buyer): nothing happens.
-
-    Returns:
-        A dictionary with the profit for "tp", "fp", "fn" and "tn".
-    """
-    return {
-        "tp": order_profit * conversion_boost - offer_cost,
-        "fp": -offer_cost,
-        "fn": 0.0,
-        "tn": 0.0,
-    }
+    return {"tp": order_profit * conversion_boost - offer_cost, "fp": -offer_cost}
 
 
+# Total profit if we send the offer to every session at or above the threshold
 def calculate_profit(
     true_target,
     probabilities,
@@ -91,68 +44,30 @@ def calculate_profit(
     offer_cost=OFFER_COST,
     conversion_boost=OFFER_CONVERSION_BOOST,
 ):
-    """
-    Work out the campaign profit if we target every session whose
-    probability is at least the threshold.
+    bought = np.array(true_target) == 1
+    gets_offer = np.array(probabilities) >= threshold
 
-    Inputs:
-        true_target: the real labels (0/1).
-        probabilities: the model's purchase probabilities.
-        threshold: the probability cutoff.
-        order_profit, offer_cost, conversion_boost: the business
-            assumptions (default: the constants at the top of this file).
-    Returns:
-        A dictionary with the total "profit", the counts "tp", "fp", "fn",
-        "tn", the number of "targeted" sessions and the "missed_profit"
-        from buyers we did not target.
-    """
-    true_target = np.asarray(true_target)
-    predictions = (np.asarray(probabilities) >= threshold).astype(int)
+    # Count the four possible outcomes
+    tp = int((gets_offer & bought).sum())
+    fp = int((gets_offer & ~bought).sum())
+    fn = int((~gets_offer & bought).sum())
+    tn = int((~gets_offer & ~bought).sum())
 
-    true_positives = int(((predictions == 1) & (true_target == 1)).sum())
-    false_positives = int(((predictions == 1) & (true_target == 0)).sum())
-    false_negatives = int(((predictions == 0) & (true_target == 1)).sum())
-    true_negatives = int(((predictions == 0) & (true_target == 0)).sum())
-
+    # Sessions without an offer cost nothing and earn nothing extra
     values = profit_per_outcome(order_profit, offer_cost, conversion_boost)
-    total_profit = (
-        true_positives * values["tp"]
-        + false_positives * values["fp"]
-        + false_negatives * values["fn"]
-        + true_negatives * values["tn"]
-    )
-    missed_profit = false_negatives * values["tp"]
-
-    return {
-        "profit": float(total_profit),
-        "tp": true_positives,
-        "fp": false_positives,
-        "fn": false_negatives,
-        "tn": true_negatives,
-        "targeted": true_positives + false_positives,
-        "missed_profit": float(missed_profit),
-    }
+    profit = tp * values["tp"] + fp * values["fp"]
+    return {"profit": float(profit), "tp": tp, "fp": fp, "fn": fn, "tn": tn, "targeted": tp + fp}
 
 
+# Calculate the profit and the scores at every threshold
 def build_threshold_curve(true_target, probabilities):
-    """
-    Try every threshold in THRESHOLDS_TO_TRY and record profit, precision,
-    recall and F1 at each one.
-
-    Inputs:
-        true_target: the real labels (0/1).
-        probabilities: the model's purchase probabilities.
-    Returns:
-        A DataFrame with one row per threshold.
-    """
     rows = []
     for threshold in THRESHOLDS_TO_TRY:
         predictions = (probabilities >= threshold).astype(int)
-        profit_result = calculate_profit(true_target, probabilities, threshold)
         rows.append(
             {
                 "threshold": threshold,
-                "profit": profit_result["profit"],
+                "profit": calculate_profit(true_target, probabilities, threshold)["profit"],
                 "precision": precision_score(true_target, predictions, zero_division=0),
                 "recall": recall_score(true_target, predictions, zero_division=0),
                 "f1": f1_score(true_target, predictions, zero_division=0),
@@ -161,273 +76,158 @@ def build_threshold_curve(true_target, probabilities):
     return pd.DataFrame(rows)
 
 
+# Find the threshold with the best F1 and the one with the best profit
 def find_best_thresholds(curve):
-    """
-    Find the threshold with the highest F1 and the one with the highest profit.
-
-    If several thresholds tie, the first (lowest) one is used.
-
-    Input:
-        curve: the DataFrame from build_threshold_curve().
-    Returns:
-        (best_f1_threshold, best_profit_threshold) as floats.
-    """
-    best_f1_threshold = float(curve.loc[curve["f1"].idxmax(), "threshold"])
-    best_profit_threshold = float(curve.loc[curve["profit"].idxmax(), "threshold"])
-    return best_f1_threshold, best_profit_threshold
+    best_f1_row = curve["f1"].idxmax()
+    best_profit_row = curve["profit"].idxmax()
+    return float(curve["threshold"][best_f1_row]), float(curve["threshold"][best_profit_row])
 
 
+# Pick the thresholds for every model and compare them on the test data
 def tune_thresholds(models, training_results, train_target, test_features, test_target):
-    """
-    Choose the best-F1 and best-profit thresholds for every model and
-    compare them with the default 0.5 on the test set.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        training_results: from train.train_all_models() (holds the
-            out-of-fold training probabilities).
-        train_target: training labels.
-        test_features, test_target: the test data.
-    Returns:
-        (comparison_table, chosen_thresholds, training_curves)
-        - comparison_table: DataFrame, also saved to outputs/threshold_comparison.csv
-        - chosen_thresholds: model name -> {"default", "best_f1", "best_profit"}
-        - training_curves: model name -> curve DataFrame (for plotting)
-    """
-    print("\nTuning decision thresholds (business angle)...")
-    values = profit_per_outcome()
-    print(
-        f"  Assumptions: order profit ${AVERAGE_ORDER_PROFIT:.0f}, offer cost ${OFFER_COST:.0f}, offer conversion boost {OFFER_CONVERSION_BOOST:.0%}"
-    )
-    print(
-        "  Profit per true positive: ${:.2f}, per false positive: ${:.2f}".format(values["tp"], values["fp"])
-    )
-
     rows = []
     chosen_thresholds = {}
     training_curves = {}
 
-    for model_name, pipeline in models.items():
-        training_probabilities = training_results[model_name]["oof_probabilities"]
-        curve = build_threshold_curve(train_target, training_probabilities)
-        best_f1_threshold, best_profit_threshold = find_best_thresholds(curve)
+    for model_name in models:
+        # The thresholds are picked on training data, so the test data stays unseen
+        curve = build_threshold_curve(train_target, training_results[model_name]["oof_probabilities"])
+        best_f1, best_profit = find_best_thresholds(curve)
         training_curves[model_name] = curve
-        chosen_thresholds[model_name] = {
-            "default": 0.5,
-            "best_f1": best_f1_threshold,
-            "best_profit": best_profit_threshold,
-        }
+        chosen_thresholds[model_name] = {"default": 0.5, "best_f1": best_f1, "best_profit": best_profit}
 
-        test_probabilities = get_purchase_probabilities(pipeline, test_features)
-        for label, threshold in [
-            ("Default 0.5", 0.5),
-            ("Best F1", best_f1_threshold),
-            ("Best profit", best_profit_threshold),
-        ]:
-            predictions = (test_probabilities >= threshold).astype(int)
-            profit_result = calculate_profit(test_target, test_probabilities, threshold)
+        probabilities = get_purchase_probabilities(models[model_name], test_features)
+        options = {"Default 0.5": 0.5, "Best F1": best_f1, "Best profit": best_profit}
+        for option in options:
+            threshold = options[option]
+            predictions = (probabilities >= threshold).astype(int)
+            result = calculate_profit(test_target, probabilities, threshold)
             rows.append(
                 {
                     "Model": model_name,
-                    "Threshold type": label,
+                    "Threshold type": option,
                     "Threshold": threshold,
                     "Precision": precision_score(test_target, predictions, zero_division=0),
                     "Recall": recall_score(test_target, predictions, zero_division=0),
                     "F1": f1_score(test_target, predictions, zero_division=0),
-                    "Sessions targeted": profit_result["targeted"],
-                    "Profit ($)": profit_result["profit"],
+                    "Sessions targeted": result["targeted"],
+                    "Profit ($)": result["profit"],
                 }
             )
 
-    comparison_table = pd.DataFrame(rows).round(3)
-    comparison_table.to_csv(os.path.join(OUTPUTS_FOLDER, "threshold_comparison.csv"), index=False)
-    print(f"\nThreshold comparison on the test set ({len(test_target)} sessions):")
-    print(comparison_table.to_string(index=False))
-    return comparison_table, chosen_thresholds, training_curves
+    table = pd.DataFrame(rows).round(3)
+    table.to_csv(OUTPUTS_FOLDER + "/threshold_comparison.csv", index=False)
+    return table, chosen_thresholds, training_curves
 
 
+# Plot the profit (top row) and F1 (bottom row) at every threshold, one column per model
 def plot_profit_curves(training_curves, chosen_thresholds):
-    """
-    Plot profit and F1 against the threshold for every model.
+    model_names = list(training_curves)
+    figure, axes = plt.subplots(
+        2, len(model_names), figsize=(4.4 * len(model_names), 7), sharex=True, sharey="row"
+    )
 
-    One small chart per model. The solid line is profit (left axis), the
-    dotted line is F1 (right axis). Vertical lines mark the best-profit
-    threshold, the best-F1 threshold and the default 0.5.
-    The curves come from the out-of-fold training predictions, which is
-    where the thresholds were chosen.
+    for i in range(len(model_names)):
+        curve = training_curves[model_names[i]]
+        color = MODEL_COLORS[model_names[i]]
+        best_profit = chosen_thresholds[model_names[i]]["best_profit"]
+        best_f1 = chosen_thresholds[model_names[i]]["best_f1"]
 
-    Inputs:
-        training_curves: model name -> curve DataFrame.
-        chosen_thresholds: model name -> chosen thresholds.
-    Returns:
-        The path of the saved plot.
-    """
-    model_names = list(training_curves.keys())
-    figure, axes = plt.subplots(1, len(model_names), figsize=(4.6 * len(model_names), 4.4), sharey=True)
+        # Mark the best threshold with a dot and write its value in the title
+        axes[0][i].plot(curve["threshold"], curve["profit"], color=color)
+        axes[0][i].plot(best_profit, curve["profit"].max(), "o", color=color, markersize=10)
+        axes[0][i].axhline(0, color=SOFT_TEXT_COLOR, linewidth=0.8)
+        axes[0][i].set_title(f"{model_names[i]}\nBest profit at {best_profit:.2f}")
 
-    for axis, model_name in zip(axes, model_names, strict=True):
-        curve = training_curves[model_name]
-        thresholds = chosen_thresholds[model_name]
-        color = MODEL_COLORS[model_name]
+        axes[1][i].plot(curve["threshold"], curve["f1"], color=color)
+        axes[1][i].plot(best_f1, curve["f1"].max(), "o", color=color, markersize=10)
+        axes[1][i].set_title(f"Best F1 at {best_f1:.2f}")
+        axes[1][i].set_xlabel("Threshold")
+        axes[1][i].set_ylim(0, 0.8)
 
-        axis.plot(curve["threshold"], curve["profit"], color=color, linewidth=2, label="Profit")
-        axis.axhline(0, color="grey", linewidth=0.8)
-        axis.axvline(
-            thresholds["best_profit"],
-            color=color,
-            linestyle="--",
-            label="Best profit ({:.2f})".format(thresholds["best_profit"]),
-        )
-        axis.axvline(
-            thresholds["best_f1"],
-            color="black",
-            linestyle=":",
-            label="Best F1 ({:.2f})".format(thresholds["best_f1"]),
-        )
-        axis.axvline(0.5, color="grey", linestyle="-.", linewidth=1, label="Default 0.5")
-        axis.set_title(model_name, fontsize=11)
-        axis.set_xlabel("Threshold")
-
-        f1_axis = axis.twinx()
-        f1_axis.plot(curve["threshold"], curve["f1"], color="black", linestyle=":", linewidth=1.2, alpha=0.6)
-        f1_axis.set_ylim(0, 1)
-        if model_name == model_names[-1]:
-            f1_axis.set_ylabel("F1 (dotted line)")
-        else:
-            f1_axis.set_yticklabels([])
-        axis.legend(fontsize=8, loc="lower left")
-
-    axes[0].set_ylabel("Profit on training data ($, out-of-fold)")
-    figure.suptitle("Profit and F1 versus decision threshold", fontsize=13)
+    axes[0][0].set_ylabel("Profit on training data ($)")
+    axes[1][0].set_ylabel("F1 on training data")
+    add_heading(figure, "Which threshold earns the most?")
     figure.tight_layout()
     return save_figure(figure, "profit_vs_threshold.png")
 
 
-# ---------------------------------------------------------------------------
-# SENSITIVITY ANALYSIS
-# The assumptions above are guesses, so we check how the best threshold
-# moves when they change. These are the values tried for the two
-# assumptions that are hardest to know in advance.
-# ---------------------------------------------------------------------------
-OFFER_COSTS_TO_TRY = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
-CONVERSION_BOOSTS_TO_TRY = [0.10, 0.20, 0.30, 0.40, 0.50, 0.60]
-
-
+# The probability where the expected profit of an offer is exactly zero
 def break_even_probability(
     order_profit=AVERAGE_ORDER_PROFIT, offer_cost=OFFER_COST, conversion_boost=OFFER_CONVERSION_BOOST
 ):
-    """
-    The purchase probability above which sending an offer pays off.
-
-    If a session buys with probability p, sending it the offer earns on
-    average:
-        p * (order_profit * conversion_boost - offer_cost) - (1 - p) * offer_cost
-        = p * order_profit * conversion_boost - offer_cost
-    This is above zero when p > offer_cost / (order_profit * conversion_boost).
-
-    That cutoff is only right if the model's probabilities are calibrated
-    (a "0.3" really means 30% of such sessions buy); see calibration.py.
-
-    Returns:
-        The break-even probability as a float.
-    """
     return offer_cost / (order_profit * conversion_boost)
 
 
+# Find the most profitable threshold for any order profit, offer cost and boost
 def find_best_profit_threshold(true_target, probabilities, order_profit, offer_cost, conversion_boost):
-    """
-    Try every threshold in THRESHOLDS_TO_TRY and return the most profitable one.
-
-    Inputs:
-        true_target: the real labels (0/1).
-        probabilities: the model's purchase probabilities.
-        order_profit, offer_cost, conversion_boost: the business assumptions.
-    Returns:
-        (best_threshold, best_profit). If several thresholds tie, the first
-        (lowest) one is used. If no threshold makes a profit, the answer is
-        (1.0, 0.0): send no offers at all.
-    """
+    # Start with "send no offers", which has a threshold of 1 and no profit
     best_threshold = 1.0
     best_profit = 0.0
     for threshold in THRESHOLDS_TO_TRY:
-        profit = calculate_profit(
+        result = calculate_profit(
             true_target, probabilities, threshold, order_profit, offer_cost, conversion_boost
-        )["profit"]
-        if profit > best_profit:
+        )
+        if result["profit"] > best_profit:
             best_threshold = float(threshold)
-            best_profit = profit
+            best_profit = result["profit"]
     return best_threshold, best_profit
 
 
+# Find the best threshold again for other offer costs and boosts
 def run_sensitivity_analysis(training_results, train_target, model_names):
-    """
-    Find the best-profit threshold for every combination of offer cost and
-    conversion boost, for each of the given models.
-
-    Like tune_thresholds(), this uses the out-of-fold training
-    probabilities, so the test set is not touched.
-
-    Inputs:
-        training_results: from train.train_all_models().
-        train_target: the training labels.
-        model_names: the models to analyse (e.g. the Decision Tree and XGBoost).
-    Returns:
-        A DataFrame with one row per model and combination, also saved to
-        outputs/sensitivity_analysis.csv.
-    """
-    print("\nSensitivity analysis: best threshold for other business assumptions...")
-    true_target = np.asarray(train_target)
+    print("Trying other business assumptions...")
     rows = []
     for model_name in model_names:
         probabilities = training_results[model_name]["oof_probabilities"]
-        for offer_cost in OFFER_COSTS_TO_TRY:
-            for conversion_boost in CONVERSION_BOOSTS_TO_TRY:
+        for cost in OFFER_COSTS_TO_TRY:
+            for boost in CONVERSION_BOOSTS_TO_TRY:
                 best_threshold, best_profit = find_best_profit_threshold(
-                    true_target, probabilities, AVERAGE_ORDER_PROFIT, offer_cost, conversion_boost
+                    train_target, probabilities, AVERAGE_ORDER_PROFIT, cost, boost
                 )
+                break_even = break_even_probability(AVERAGE_ORDER_PROFIT, cost, boost)
                 rows.append(
                     {
                         "Model": model_name,
-                        "Offer cost": offer_cost,
-                        "Conversion boost": conversion_boost,
-                        "Break-even probability": round(
-                            break_even_probability(AVERAGE_ORDER_PROFIT, offer_cost, conversion_boost), 3
-                        ),
+                        "Offer cost": cost,
+                        "Conversion boost": boost,
+                        "Break-even probability": round(break_even, 3),
                         "Best threshold": best_threshold,
                         "Training profit": round(best_profit, 2),
                     }
                 )
 
     table = pd.DataFrame(rows)
-    table.to_csv(os.path.join(OUTPUTS_FOLDER, "sensitivity_analysis.csv"), index=False)
+    table.to_csv(OUTPUTS_FOLDER + "/sensitivity_analysis.csv", index=False)
     plot_sensitivity_heatmaps(table, model_names)
     return table
 
 
+# Heatmap of the best threshold for every offer cost and boost
 def plot_sensitivity_heatmaps(sensitivity_table, model_names):
-    """
-    Draw one heatmap per model: the best threshold for each offer cost
-    (rows) and conversion boost (columns).
-
-    Inputs:
-        sensitivity_table: the DataFrame from run_sensitivity_analysis().
-        model_names: the models in the table.
-    Returns:
-        The path of the saved plot.
-    """
     figure, axes = plt.subplots(1, len(model_names), figsize=(6.2 * len(model_names), 5))
-    for axis, model_name in zip(axes, model_names, strict=True):
-        rows = sensitivity_table[sensitivity_table["Model"] == model_name]
+
+    for i in range(len(model_names)):
+        rows = sensitivity_table[sensitivity_table["Model"] == model_names[i]]
         grid = rows.pivot(index="Offer cost", columns="Conversion boost", values="Best threshold")
-        sns.heatmap(grid, annot=True, fmt=".2f", cmap="viridis", vmin=0, vmax=1, ax=axis, cbar=False)
-        axis.set_title(model_name, fontsize=11)
-        axis.set_xlabel("Conversion boost from the offer (1.00 = send no offers)")
-        axis.set_ylabel("Offer cost ($)")
-    figure.suptitle(
-        "Best-profit threshold for other business assumptions (order profit $"
-        + str(int(AVERAGE_ORDER_PROFIT))
-        + ")",
-        fontsize=13,
+        sns.heatmap(
+            grid,
+            annot=True,
+            fmt=".2f",
+            cmap=RED_MAP,
+            vmin=0,
+            vmax=1,
+            linewidths=2,
+            linecolor=BACKGROUND_COLOR,
+            cbar=False,
+            ax=axes[i],
+        )
+        axes[i].set_title(model_names[i])
+        axes[i].set_xlabel("Conversion boost from the offer (1.00 = send no offers)")
+        axes[i].set_ylabel("Offer cost ($)")
+
+    add_heading(
+        figure, f"Best threshold for other business assumptions (order profit ${AVERAGE_ORDER_PROFIT:.0f})"
     )
     figure.tight_layout()
     return save_figure(figure, "sensitivity_thresholds.png")

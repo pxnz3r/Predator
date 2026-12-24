@@ -1,171 +1,127 @@
-"""
-curves.py - Overfitting and underfitting, shown with our own data.
-
-Two diagnostic plots from the course:
-
-1. Learning curve: train the tuned model on 10%, 28%, ... 100% of the
-   training data and plot the training score and the cross-validated
-   score. A big gap between them means overfitting (high variance): more
-   data would help. Two low curves that meet mean underfitting (high
-   bias): a more flexible model would help.
-
-2. Validation curve: change ONE setting and keep the others at their
-   tuned values. For the Decision Tree we change max_depth: a shallow
-   tree underfits, a very deep tree memorises the training data. For
-   KNN we change n_neighbors (k): k = 1 memorises every training session,
-   a very large k averages everything away. The best value sits where
-   the cross-validated score peaks.
-
-All scores are F1 from 5-fold stratified cross-validation on the
-training data, the same folds as GridSearchCV.
-"""
-
-import matplotlib
-
-matplotlib.use("Agg")
-import os
+# Learning and validation curves, used to check for overfitting and underfitting.
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 from sklearn.model_selection import learning_curve, validation_curve
 
 from predator.data import save_figure
 from predator.evaluate import OUTPUTS_FOLDER
 from predator.models import DECISION_TREE, KNN, MODEL_COLORS
+from predator.style import TEXT_COLOR, add_heading
 from predator.train import make_folds
 
-TRAINING_SIZES = np.linspace(0.1, 1.0, 6)
 TREE_DEPTHS_TO_TRY = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20]
 NEIGHBOURS_TO_TRY = [1, 3, 5, 9, 15, 21, 31, 51, 75, 101]
 
 
-def draw_score_band(axis, x_values, scores, color, line_style, label):
-    """
-    Plot the mean score across the 5 folds as a line, with a shaded band
-    of plus/minus one standard deviation.
-
-    Inputs:
-        axis: the matplotlib axis.
-        x_values: the x positions.
-        scores: array of shape (number of x values, 5 folds).
-        color, line_style, label: how to draw the line.
-    """
-    means = scores.mean(axis=1)
-    deviations = scores.std(axis=1)
-    axis.plot(x_values, means, color=color, linestyle=line_style, marker="o", label=label)
-    axis.fill_between(x_values, means - deviations, means + deviations, color=color, alpha=0.15)
+# Draw the average score of the 5 folds, with a light band that shows how much they differ
+def draw_score_line(axis, x_values, scores, color, line_style, label):
+    average = scores.mean(axis=1)
+    spread = scores.std(axis=1)
+    axis.plot(x_values, average, color=color, linestyle=line_style, marker="o", label=label)
+    axis.fill_between(x_values, average - spread, average + spread, color=color, alpha=0.15)
 
 
+# Show how the score changes when the model gets more training data
 def plot_learning_curves(models, train_features, train_target):
-    """
-    Draw the learning curves of the Decision Tree and KNN.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline (the tuned settings are reused).
-        train_features, train_target: the training data.
-    Returns:
-        A DataFrame with the mean scores, also saved to outputs/learning_curves.csv.
-    """
-    print("\nLearning curves (F1, 5-fold CV)...")
+    print("Drawing the learning curves...")
+    model_names = [DECISION_TREE, KNN]
     figure, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
     rows = []
-    for axis, model_name in zip(axes, [DECISION_TREE, KNN], strict=True):
-        sizes, train_scores, validation_scores = learning_curve(
+
+    for i in range(2):
+        model_name = model_names[i]
+        sizes, train_scores, cv_scores = learning_curve(
             models[model_name],
             train_features,
             train_target,
-            train_sizes=TRAINING_SIZES,
+            train_sizes=[0.1, 0.28, 0.46, 0.64, 0.82, 1.0],
             cv=make_folds(),
             scoring="f1",
             n_jobs=-1,
         )
+
+        # A big gap between the two lines means overfitting
         color = MODEL_COLORS[model_name]
-        draw_score_band(axis, sizes, train_scores, color, "--", "Training F1")
-        draw_score_band(axis, sizes, validation_scores, color, "-", "Cross-validated F1")
-        axis.set_title(model_name, fontsize=11)
-        axis.set_xlabel("Number of training sessions")
-        axis.legend(fontsize=9, loc="lower right")
-        for size, train_score, validation_score in zip(
-            sizes, train_scores.mean(axis=1), validation_scores.mean(axis=1), strict=True
-        ):
+        draw_score_line(axes[i], sizes, train_scores, color, "--", "Training F1")
+        draw_score_line(axes[i], sizes, cv_scores, color, "-", "Cross-validated F1")
+        axes[i].set_title(model_name, fontsize=11)
+        axes[i].set_xlabel("Number of training sessions")
+        axes[i].legend(fontsize=9, loc="lower right")
+
+        for j in range(len(sizes)):
             rows.append(
                 {
                     "Model": model_name,
-                    "Training sessions": int(size),
-                    "Training F1": train_score,
-                    "CV F1": validation_score,
+                    "Training sessions": sizes[j],
+                    "Training F1": train_scores[j].mean(),
+                    "CV F1": cv_scores[j].mean(),
                 }
             )
 
     axes[0].set_ylabel("F1")
     axes[0].set_ylim(0, 1.05)
-    figure.suptitle("Learning curves: does more data help?", fontsize=13)
+    add_heading(figure, "Learning curves: does more data help?")
     figure.tight_layout()
     save_figure(figure, "learning_curves.png")
 
     table = pd.DataFrame(rows).round(3)
-    table.to_csv(os.path.join(OUTPUTS_FOLDER, "learning_curves.csv"), index=False)
+    table.to_csv(OUTPUTS_FOLDER + "/learning_curves.csv", index=False)
     return table
 
 
+# Show how the score changes when we change one setting of the model
 def plot_validation_curves(models, train_features, train_target):
-    """
-    Draw validation curves: Decision Tree F1 against max_depth and KNN F1
-    against n_neighbors, other settings at their tuned values.
-
-    Inputs:
-        models: dictionary model name -> fitted pipeline.
-        train_features, train_target: the training data.
-    Returns:
-        A DataFrame with the mean scores, also saved to outputs/validation_curves.csv.
-    """
-    print("\nValidation curves (F1, 5-fold CV)...")
-    settings = [
-        (DECISION_TREE, "model__max_depth", TREE_DEPTHS_TO_TRY, "max_depth"),
-        (KNN, "model__n_neighbors", NEIGHBOURS_TO_TRY, "n_neighbors (k)"),
-    ]
+    print("Drawing the validation curves...")
+    model_names = [DECISION_TREE, KNN]
+    parameters = ["model__max_depth", "model__n_neighbors"]
+    parameter_values = [TREE_DEPTHS_TO_TRY, NEIGHBOURS_TO_TRY]
+    axis_labels = ["max_depth", "n_neighbors (k)"]
     figure, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
     rows = []
-    for axis, (model_name, parameter, values, axis_label) in zip(axes, settings, strict=True):
-        train_scores, validation_scores = validation_curve(
-            models[model_name],
+
+    for i in range(2):
+        model = models[model_names[i]]
+        values = parameter_values[i]
+        train_scores, cv_scores = validation_curve(
+            model,
             train_features,
             train_target,
-            param_name=parameter,
+            param_name=parameters[i],
             param_range=values,
             cv=make_folds(),
             scoring="f1",
             n_jobs=-1,
         )
-        color = MODEL_COLORS[model_name]
-        draw_score_band(axis, values, train_scores, color, "--", "Training F1")
-        draw_score_band(axis, values, validation_scores, color, "-", "Cross-validated F1")
 
-        tuned_value = models[model_name].get_params()[parameter]
-        axis.axvline(tuned_value, color="grey", linestyle=":", label=f"Tuned value ({tuned_value})")
-        axis.set_title(model_name, fontsize=11)
-        axis.set_xlabel(axis_label)
-        axis.legend(fontsize=9, loc="lower right")
-        for value, train_score, validation_score in zip(
-            values, train_scores.mean(axis=1), validation_scores.mean(axis=1), strict=True
-        ):
+        color = MODEL_COLORS[model_names[i]]
+        draw_score_line(axes[i], values, train_scores, color, "--", "Training F1")
+        draw_score_line(axes[i], values, cv_scores, color, "-", "Cross-validated F1")
+
+        # Mark the value that grid search picked
+        tuned_value = model.get_params()[parameters[i]]
+        axes[i].axvline(tuned_value, color=TEXT_COLOR, linestyle=":", label=f"Tuned value ({tuned_value})")
+        axes[i].set_title(model_names[i], fontsize=11)
+        axes[i].set_xlabel(axis_labels[i])
+        axes[i].legend(fontsize=9, loc="lower right")
+
+        for j in range(len(values)):
             rows.append(
                 {
-                    "Model": model_name,
-                    "Setting": axis_label,
-                    "Value": value,
-                    "Training F1": train_score,
-                    "CV F1": validation_score,
+                    "Model": model_names[i],
+                    "Setting": axis_labels[i],
+                    "Value": values[j],
+                    "Training F1": train_scores[j].mean(),
+                    "CV F1": cv_scores[j].mean(),
                 }
             )
 
     axes[0].set_ylabel("F1")
     axes[0].set_ylim(0, 1.05)
-    figure.suptitle("Validation curves: from underfitting to overfitting", fontsize=13)
+    add_heading(figure, "Validation curves: from underfitting to overfitting")
     figure.tight_layout()
     save_figure(figure, "validation_curves.png")
 
     table = pd.DataFrame(rows).round(3)
-    table.to_csv(os.path.join(OUTPUTS_FOLDER, "validation_curves.csv"), index=False)
+    table.to_csv(OUTPUTS_FOLDER + "/validation_curves.csv", index=False)
     return table

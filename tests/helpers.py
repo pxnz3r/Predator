@@ -1,38 +1,25 @@
-"""Shared test helpers: load the dataset once, or skip the test if it is not downloaded."""
+# Loads the data for the tests.
 
 import pytest
 from sklearn.model_selection import train_test_split
 
 from predator.data import find_dataset, load_dataset
 
-# Loaded data is kept here so the CSV is only read once per test run.
+# Keep the loaded data here, so the CSV file is read only once
 loaded_data = {}
 
 
+# Load the full dataset, or skip the test if the CSV file is missing
 def get_dataset():
-    """
-    Load the real dataset, or skip the calling test if the CSV is missing.
-
-    Skipping (instead of failing) lets the other tests still run on a fresh
-    clone where the dataset has not been downloaded yet.
-
-    Returns:
-        The full DataFrame.
-    """
     if find_dataset() is None:
-        pytest.skip("Dataset not found in data/ - download it to run this test")
+        pytest.skip("Dataset not found in the data folder, download it to run this test")
     if "full" not in loaded_data:
         loaded_data["full"] = load_dataset()
     return loaded_data["full"]
 
 
+# Take 1,000 sessions with the same share of buyers, so the tests run fast
 def get_small_sample():
-    """
-    A stratified sample of 1,000 sessions, so pipeline tests run fast.
-
-    Returns:
-        A DataFrame with 1,000 rows and the same buyer rate as the full data.
-    """
     if "sample" not in loaded_data:
         dataset = get_dataset()
         sample, rest = train_test_split(

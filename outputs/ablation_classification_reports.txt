@@ -1,10 +1,8 @@
-============================================================
 Decision Tree
-============================================================
+
 Confusion matrix (rows = actual, columns = predicted):
-                 No purchase  Purchase
-  No purchase           1445       639
-  Purchase               139       243
+[[1445  639]
+ [ 139  243]]
 
               precision    recall  f1-score   support
 
@@ -15,13 +13,12 @@ Confusion matrix (rows = actual, columns = predicted):
    macro avg      0.594     0.665     0.586      2466
 weighted avg      0.814     0.685     0.725      2466
 
-============================================================
+
 KNN
-============================================================
+
 Confusion matrix (rows = actual, columns = predicted):
-                 No purchase  Purchase
-  No purchase           1785       299
-  Purchase               280       102
+[[1785  299]
+ [ 280  102]]
 
               precision    recall  f1-score   support
 
@@ -32,13 +29,12 @@ Confusion matrix (rows = actual, columns = predicted):
    macro avg      0.559     0.562     0.560      2466
 weighted avg      0.770     0.765     0.768      2466
 
-============================================================
+
 KNN (undersampled)
-============================================================
+
 Confusion matrix (rows = actual, columns = predicted):
-                 No purchase  Purchase
-  No purchase           1164       920
-  Purchase               100       282
+[[1164  920]
+ [ 100  282]]
 
               precision    recall  f1-score   support
 
@@ -49,13 +45,12 @@ Confusion matrix (rows = actual, columns = predicted):
    macro avg      0.578     0.648     0.526      2466
 weighted avg      0.815     0.586     0.643      2466
 
-============================================================
+
 Naive Bayes (baseline)
-============================================================
+
 Confusion matrix (rows = actual, columns = predicted):
-                 No purchase  Purchase
-  No purchase            297      1787
-  Purchase                11       371
+[[ 297 1787]
+ [  11  371]]
 
               precision    recall  f1-score   support
 
@@ -66,13 +61,12 @@ Confusion matrix (rows = actual, columns = predicted):
    macro avg      0.568     0.557     0.270      2466
 weighted avg      0.842     0.271     0.255      2466
 
-============================================================
+
 XGBoost (benchmark)
-============================================================
+
 Confusion matrix (rows = actual, columns = predicted):
-                 No purchase  Purchase
-  No purchase           1456       628
-  Purchase               118       264
+[[1456  628]
+ [ 118  264]]
 
               precision    recall  f1-score   support
 
@@ -82,4 +76,5 @@ Confusion matrix (rows = actual, columns = predicted):
     accuracy                          0.697      2466
    macro avg      0.610     0.695     0.605      2466
 weighted avg      0.828     0.697     0.737      2466
+
 

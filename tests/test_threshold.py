@@ -1,4 +1,4 @@
-"""Tests for predator/threshold.py: the profit calculation and threshold search."""
+# Tests the profit calculation and the search for the best threshold.
 
 import numpy as np
 
@@ -11,8 +11,8 @@ from predator.threshold import (
 )
 
 
+# Small example we can check by hand: 2 TP, 1 FP, 1 FN and 1 TN
 def test_profit_counts_each_outcome():
-    """Hand-made example: 2 true positives, 1 false positive, 1 false negative, 1 true negative."""
     true_target = np.array([1, 1, 0, 1, 0])
     probabilities = np.array([0.9, 0.7, 0.8, 0.2, 0.1])
     result = calculate_profit(true_target, probabilities, threshold=0.5)
@@ -23,15 +23,15 @@ def test_profit_counts_each_outcome():
     assert result["profit"] == 2 * values["tp"] + 1 * values["fp"]
 
 
+# A caught buyer earns the extra profit minus the offer cost
 def test_true_positive_value_follows_the_assumptions():
-    """A true positive earns the secured order profit minus the offer cost."""
     expected = threshold.AVERAGE_ORDER_PROFIT * threshold.OFFER_CONVERSION_BOOST - threshold.OFFER_COST
     assert profit_per_outcome()["tp"] == expected
     assert profit_per_outcome()["fp"] == -threshold.OFFER_COST
 
 
+# Buyers score 0.8 and non-buyers 0.2, so the best threshold is between them
 def test_best_thresholds_on_a_perfect_model():
-    """When buyers all score 0.8 and non-buyers 0.2, a threshold between them is best for F1 and profit."""
     true_target = np.array([1, 1, 1, 0, 0, 0, 0, 0])
     probabilities = np.array([0.8, 0.8, 0.8, 0.2, 0.2, 0.2, 0.2, 0.2])
     curve = build_threshold_curve(true_target, probabilities)
