@@ -495,14 +495,16 @@
 
       if (job.kind === 'trace') {
         const { values, at } = job, edge = Math.min(88, wide * 0.05);
-        const left = edge, right = wide - edge, top = high * (narrow ? 0.76 : 0.78), low = high * 0.91;
+        // The label sits at the end of the dotted line, and the trace stops before it
+        const note = narrow ? ['Caught', 'above 50%'] : ['Caught above 50%'];
+        pen.font = '400 15px ' + face;
+        const left = edge, right = wide - edge - Math.max(...note.map((text) => pen.measureText(text).width)) - 20, top = high * (narrow ? 0.76 : 0.78), low = high * 0.91;
         const place = (i) => [values.length < 2 ? left : left + (right - left) * i / (values.length - 1), low - (low - top) * values[i]];
         const middle = low - (low - top) * 0.5;
         pen.setLineDash([1, 6]);
         line([left, middle], [right, middle], 1, 0.5);
         pen.setLineDash([]);
-        pen.font = '400 15px ' + face;
-        write('Caught above 50%', right, middle - 10, '#BCA9B1', 'right');
+        note.forEach((text, i) => write(text, wide - edge, middle + 5 + (i - (note.length - 1) / 2) * 20, '#BCA9B1', 'right'));
         for (let i = 1; i <= at; i += 1) {
           const until = i === at ? soft(age / 0.6) : 1;
           line(place(i - 1), place(i), until, 0.4);
