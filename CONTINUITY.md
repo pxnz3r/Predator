@@ -17,6 +17,7 @@ Predator: purchase prediction on the UCI Online Shoppers dataset. Decision Tree 
 - D010 Chart colours (user, 2026-12-24): red first, then purple, blue, pink and green, no orange. Set once in `predator/style.py`.
 - D011 The hunt (user, 2026-12-24): the app opens on a minimal shop, then the reveal, kill path and five eyes. Headings and buttons are centred, except on the kill path, which the user approved as it is. No outside critics.
 - D012 Logo (approved by the user, 2026-12-24): a cursor hitting a rose at the centre of a target, `assets/logo.png`.
+- D013 Type (2027-01-01): Playfair for headings and numbers, Instrument Sans for the rest, in the hunt (`hunt_page/fonts/`) and the analysis (`static/`, set in `.streamlit/config.toml`). Chart images still use Segoe UI until `main.py` is re-run.
 - D004 Permutation importance is computed on the raw input columns (the full pipeline is permuted), so all four models are compared on the same 17 features.
 
 ## Now

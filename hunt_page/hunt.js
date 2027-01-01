@@ -491,7 +491,7 @@
       const step = Math.min(0.05, Math.max(0, now - last) / 1000), time = calm ? 0 : now / 1000;
       last = now;
       const age = calm ? 99 : (now - job.start) / 1000;
-      const face = getComputedStyle(document.body).fontFamily;
+      const style = getComputedStyle(document.body), face = style.fontFamily, display = style.getPropertyValue('--display');
 
       if (job.kind === 'trace') {
         const { values, at } = job, edge = Math.min(88, wide * 0.05);
@@ -533,7 +533,7 @@
         for (const key of ['zoom', 'x', 'y']) view[key] += (goal[key] - view[key]) * pull;
         const put = ([x, y]) => [x * view.zoom + view.x, y * view.zoom + view.y];
         const thick = Math.max(3.2, 7 * view.zoom);
-        pen.font = '600 ' + (narrow ? 20 : 26) + 'px ' + face;
+        pen.font = '500 ' + (narrow ? 22 : 30) + 'px ' + display;
         // The way in, from above the first question.
         line(put([0, -down * 3]), put([0, 0]), 1, whole ? 0 : 0.3);
         if (!whole || view.zoom > 0.98) burn(put([0, -down * 1.2]), put([0, 0]), 1, 40, false, thick, time);
